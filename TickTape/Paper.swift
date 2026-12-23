@@ -6,19 +6,21 @@ let texture = NSImage(contentsOf:Bundle.main.url(forResource:"Paper",withExtensi
 func mono(_ size:CGFloat,_ bold:Bool = false)->NSFont {
     NSFont(name:bold ? "Menlo-Bold":"Menlo",size:size) ?? .monospacedSystemFont(ofSize:size,weight:.regular)
 }
-let typePairs = [("book","宋体 · Georgia"),("modern","苹方 · SF Pro"),("press","宋体 · American Typewriter"),("code","宋体 · Menlo")]
-var bodyStyle:String {prefs.string(forKey:"bodyStyle") ?? (prefs.bool(forKey:"sans") ? "modern":"book")}
+let typePairs = [("book","宋体 · Georgia"),("modern","苹方 · SF Pro"),("press","宋体 · American Typewriter")]
+var bodyStyle:String {
+    let saved = prefs.string(forKey:"bodyStyle") ?? (prefs.bool(forKey:"sans") ? "modern":"book")
+    return saved == "code" ? "book":saved
+}
 private let latinRun = try! NSRegularExpression(pattern:"[ -~]+")
 func latinFont()->NSFont {
     switch bodyStyle {
     case "modern":return .systemFont(ofSize:14.5,weight:.regular)
     case "press":return NSFont(name:"AmericanTypewriter",size:14) ?? mono(14)
-    case "code":return mono(14)
     default:return NSFont(name:"Georgia",size:15) ?? mono(14)
     }
 }
 func chinese(_ size:CGFloat)->NSFont {
-    NSFont(name:bodyStyle == "modern" ? "PingFangSC-Regular":bodyStyle == "code" ? "STSongti-SC-Bold":"STSongti-SC-Regular",size:size) ?? .systemFont(ofSize:size)
+    NSFont(name:bodyStyle == "modern" ? "PingFangSC-Regular":"STSongti-SC-Regular",size:size) ?? .systemFont(ofSize:size)
 }
 func line(_ points:[NSPoint],_ c:C,_ w:CGFloat) {
     let p = P();p.move(to:points[0]); for a in points.dropFirst(){p.line(to:a)}
@@ -30,10 +32,9 @@ func paper(_ b:R,_ dark:Bool) {
     func pt(_ x:CGFloat,_ y:CGFloat)->NSPoint {NSPoint(x:b.minX+x,y:b.minY+y)}
     p.move(to:pt(0,6))
     for i in 1...50 {p.line(to:pt(CGFloat(i)*w/50,i%2 == 0 ? 6:0))}
-    p.line(to:pt(w,h-67))
-    p.curve(to:pt(w-7,h-49),controlPoint1:pt(w,h-55),controlPoint2:pt(w-3,h-52))
-    p.line(to:pt(w-64,h-5))
-    for i in stride(from:39,through:0,by:-1){p.line(to:pt(CGFloat(i)*w/50,i%2 == 0 ? h-5:h))}
+    p.line(to:pt(w,h-36))
+    p.line(to:pt(w-30,h-5))
+    for i in stride(from:44,through:0,by:-1){p.line(to:pt(CGFloat(i)*w/50,i%2 == 0 ? h-5:h))}
     p.close()
     for (dy,blur,alpha) in [(10.0,15.0,0.29),(2.0,3.0,0.24)] {
         NSGraphicsContext.saveGraphicsState()
@@ -45,7 +46,23 @@ func paper(_ b:R,_ dark:Bool) {
     func slice(_ y:CGFloat,_ height:CGFloat,_ sy:CGFloat,_ sh:CGFloat){
         texture.draw(in:R(x:b.minX,y:b.minY+y,width:w,height:height),from:R(x:dark ? 835:135,y:1024-sy-sh,width:565,height:sh),operation:.copy,fraction:1,respectFlipped:true,hints:nil)
     }
-    slice(0,68,80,113);slice(67,h-145,191,629);slice(h-79,79,818,135)
+    slice(0,68,80,113);slice(67,h-145,191,629);slice(h-79,79,710,130)
+    let fold = P()
+    fold.move(to:pt(w,h-36))
+    fold.curve(to:pt(w-30,h-5),controlPoint1:pt(w-12,h-23),controlPoint2:pt(w-21,h-14))
+    fold.curve(to:pt(w-29,h-34),controlPoint1:pt(w-27,h-15),controlPoint2:pt(w-28,h-26))
+    fold.curve(to:pt(w,h-36),controlPoint1:pt(w-20,h-34),controlPoint2:pt(w-9,h-33))
+    fold.close()
+    NSGraphicsContext.saveGraphicsState()
+    let shade = NSShadow()
+    shade.shadowColor = C.black.withAlphaComponent(0.32)
+    shade.shadowOffset = NSSize(width:-1,height:1)
+    shade.shadowBlurRadius = 3
+    shade.set()
+    (dark ? C.darkGray:C.white).setFill();fold.fill()
+    NSGraphicsContext.restoreGraphicsState()
+    let tones:[C] = dark ? [C(white:0.48,alpha:1),C(white:0.24,alpha:1)] : [C(red:1,green:0.97,blue:0.92,alpha:1),C(red:0.76,green:0.69,blue:0.62,alpha:1)]
+    NSGradient(colors:tones)?.draw(in:fold,angle:45)
     C.white.withAlphaComponent(dark ? 0.44:0.65).setStroke();p.lineWidth = 1;p.stroke()
     NSGraphicsContext.restoreGraphicsState()
 }
@@ -60,11 +77,11 @@ extension Receipt {
     var ink:C {dark ? C(red:0.97,green:0.91,blue:0.82,alpha:1):C(white:0.13,alpha:1)}
     var red:C {C(red:dark ? 1:0.77,green:dark ? 0.48:0.25,blue:0.15,alpha:1)}
     func label(_ text:String,_ x:CGFloat,_ y:CGFloat,_ font:NSFont,_ color:C? = nil,center:Bool = false){
-        let a = NSAttributedString(string:text,attributes:[.font:font,.foregroundColor:color ?? ink])
+        let a = NSAttributedString(string:text,attributes:[.font:font,.foregroundColor:(color ?? ink).withAlphaComponent((color ?? ink).alphaComponent*0.91)])
         NSGraphicsContext.saveGraphicsState()
         let ctx = NSGraphicsContext.current!.cgContext
         ctx.setBlendMode(dark ? .screen:.multiply)
-        ctx.setAlpha(0.91)
+        // Keep the parent opacity when layout rows fade.
         defer {NSGraphicsContext.restoreGraphicsState()}
         a.draw(at:NSPoint(x:x-(center ? a.size().width/2:0),y:y-a.size().height/2))
     }
@@ -101,6 +118,14 @@ extension Receipt {
         }
         let b = sheet
         paper(b,dark)
+        if editing == nil {
+            for left in [true,false] where side == 0 || atTop || left == (side>0) {
+                let x = left ? b.minX+11:b.maxX-11
+                for d in [0.0,4.0,8.0] {
+                    line([NSPoint(x:x,y:b.maxY-46-d),NSPoint(x:x+(left ? 5:-5),y:b.maxY-46-d)],ink.withAlphaComponent(scaling ? 0.85:0.43),1.4)
+                }
+            }
+        }
         let x = b.minX,y = b.minY,c = b.midX,end = b.maxX
         for i in -1...1 {
             for j in [0,6] {ink.setFill(); P(ovalIn:R(x:c+CGFloat(i*7)-2,y:y+20+CGFloat(j),width:4,height:4)).fill()}
@@ -110,13 +135,30 @@ extension Receipt {
         let date = Date(), f = DateFormatter();f.locale = Locale(identifier:"en_US_POSIX")
         let printer = NSFont(name:"AmericanTypewriter",size:13) ?? mono(13)
         let secondary = ink.withAlphaComponent(0.82)
-        f.dateFormat = "DDD"
-        label("DAILY RECEIPT",x+28,y+87,mono(11),secondary)
-        label("No. "+f.string(from:date),end-77,y+87,mono(11),secondary)
+        let meta = headerOpacity
+        if meta > 0 {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current?.cgContext.setAlpha(meta)
+            f.dateFormat = "DDD"
+            label("DAILY RECEIPT",x+28,y+87,mono(11),secondary)
+            label("No. "+f.string(from:date),end-77,y+87,mono(11),secondary)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        if columns > 0.8 {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current?.cgContext.setAlpha(columnOpacity)
+            label("ITEM",x+60,y+125,mono(11),secondary)
+            label("TIME",end-72,y+125,mono(11),secondary)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        let dateY = y + dateOffset
         f.dateFormat = "yyyy-MM-dd"
-        label("Date: "+f.string(from:date),x+28,y+125,printer)
-        f.dateFormat = "EEE";label(f.string(from:date).uppercased()+".",end-65,y+125,mono(15,true),red)
-        for yy in [y+105,top-10,b.maxY-201] {
+        label("Date: "+f.string(from:date),x+28,dateY,printer)
+        f.dateFormat = "EEE";label(f.string(from:date).uppercased()+".",end-65,dateY,mono(15,true),red)
+        for yy in [y+105,top-10,addY+30] {
+            NSGraphicsContext.saveGraphicsState()
+            defer {NSGraphicsContext.restoreGraphicsState()}
+            if yy == y+105 {NSGraphicsContext.current?.cgContext.setAlpha(meta+columnOpacity)}
             for i in 0..<25 {let xx = x+24+CGFloat(i)*(b.width-53)/24;line([.init(x:xx,y:yy),.init(x:xx+5,y:yy)],ink,1.6)}
         }
         NSGraphicsContext.saveGraphicsState();viewport.clip()
@@ -161,16 +203,25 @@ extension Receipt {
             let box = P(roundedRect:R(x:x+32,y:mid-8,width:16,height:16),xRadius:3,yRadius:3)
             ink.setStroke();box.lineWidth = 1.6;box.stroke()
             if t.done && marks[t.id] == nil {line([.init(x:x+35,y:mid),.init(x:x+40,y:mid+5),.init(x:x+52,y:mid-10)],red,2.7)}
-            for (part,run) in fragments(t,r,color) {
+            func printRuns(_ runs:[(NSAttributedString,R)],_ dy:CGFloat,_ opacity:CGFloat){
                 NSGraphicsContext.saveGraphicsState()
-                NSGraphicsContext.current?.cgContext.setBlendMode(dark ? .screen:.multiply)
-                if motion?.index != i {NSGraphicsContext.current?.cgContext.setAlpha(0.93)}
-                part.draw(at:.init(x:run.minX,y:run.midY-part.size().height/2))
-                NSGraphicsContext.restoreGraphicsState()
-                if t.done && marks[t.id] == nil {
-                    line([.init(x:run.minX,y:run.midY),.init(x:run.maxX,y:run.midY)],color,1.2)
+                defer {NSGraphicsContext.restoreGraphicsState()}
+                if opacity < 1 {r.clip()}
+                NSGraphicsContext.current?.cgContext.translateBy(x:0,y:dy)
+                for (part,run) in runs {
+                    NSGraphicsContext.saveGraphicsState()
+                    NSGraphicsContext.current?.cgContext.setBlendMode(dark ? .screen:.multiply)
+                    if motion?.index != i {NSGraphicsContext.current?.cgContext.setAlpha(0.93*opacity)}
+                    part.draw(at:.init(x:run.minX,y:run.midY-part.size().height/2))
+                    NSGraphicsContext.restoreGraphicsState()
+                    if t.done && marks[t.id] == nil {
+                        line([.init(x:run.minX,y:run.midY),.init(x:run.maxX,y:run.midY)],color.withAlphaComponent(color.alphaComponent*opacity),1.2)
+                    }
                 }
             }
+            if let pair = dials[t.id],rollProgress < 1 {
+                drawDial(pair,row:r,done:t.done,color:color)
+            } else {printRuns(fragments(t,r,color),0,1)}
             printTime(t,end-87,mid,color)
             if hover == i && editing == nil {
                 let hit = deleteRect(r)
@@ -186,7 +237,7 @@ extension Receipt {
             let mid = name.frame.minY+10
             if lift>0 {drawFloatingPaper(mid)}
             if i < rows.count && mid < viewport.maxY-16 {
-                label(drafts[nil] == nil ? "+  添加待办":"✎  继续草稿",x+35,b.maxY-231,chinese(14),secondary)
+                label(drafts[nil] == nil ? "+  添加待办":"✎  继续草稿",x+35,addY,chinese(14),secondary)
             }
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current?.cgContext.setAlpha(name.alphaValue)
@@ -209,13 +260,16 @@ extension Receipt {
             }
             label("保存",x+33,mid,chinese(13),red,center:true)
             NSGraphicsContext.restoreGraphicsState()
-        } else {label("+",x+35,b.maxY-231,mono(17));label(drafts[nil] == nil ? "添加待办":"继续草稿",x+60,b.maxY-231,chinese(15))}
-        label("已完成",x+29,b.maxY-176,chinese(17))
+        } else {label("+",x+35,addY,mono(17));label(drafts[nil] == nil ? "添加待办":"继续草稿",x+60,addY,chinese(15))}
+        label("已完成",x+29,addY+55,chinese(17))
         let pct = rows.isEmpty ? 0:Int((100*Double(completed)/Double(rows.count)).rounded())
         let phase = updateStats([String(format:"%02d / %02d",completed,rows.count),
                                  String(format:"%02d",rows.count-completed),"\(pct)%"])
-        drawCount(0,b.maxY-176,phase)
-        for (index,caption) in ["Remaining","Progress"].enumerated() {
+        drawCount(0,addY+55,phase)
+        for (index,caption) in ["Remaining","Progress"].enumerated() where statsOpacity > 0 {
+            NSGraphicsContext.saveGraphicsState()
+            defer {NSGraphicsContext.restoreGraphicsState()}
+            NSGraphicsContext.current?.cgContext.setAlpha(statsOpacity)
             let baseline = b.maxY-148+CGFloat(index)*22
             label(caption,x+30,baseline,printer,secondary)
             drawCount(index+1,baseline,phase)
@@ -302,7 +356,7 @@ extension Receipt {
                 let text = action == .undo ? "已删除   ·   撤销 ↶":"已恢复   ·   重做 ↷"
                 label(text,r.midX,r.midY+dy,chinese(14),red.withAlphaComponent(opacity),center:true)
             } else {
-                label("THANK YOU",r.midX,r.midY+dy,NSFont(name:"SpecialElite-Regular",size:19) ?? mono(18),ink.withAlphaComponent(opacity),center:true)
+                label("One at a time.",r.midX,r.midY+dy,NSFont(name:"Georgia-Italic",size:17) ?? mono(16),ink.withAlphaComponent(opacity),center:true)
             }
         }
         guard let start = footerStart else {printLine(footerAction,0,1);return}

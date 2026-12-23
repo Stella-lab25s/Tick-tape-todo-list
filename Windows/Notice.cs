@@ -32,7 +32,9 @@ partial class Receipt {
         expiry?.Stop();
         if(!expanded&&P.NoticeSeconds>0)expiry=Once(1000*P.NoticeSeconds,Dismiss);
     }
-    void Notify(List<Row> batch){
+    void Notify(List<Row> batch,bool preview=false){
+        if(preview&&note!=null)return;
+        bool returned=false;
         if(expanded){pending.Enqueue(batch);return;}
         expiry?.Stop();note?.Close();
         var area=Work(this);
@@ -64,23 +66,38 @@ partial class Receipt {
             Label(c,DateTime.Now.ToString("HH:mm"),194,12,58,13,null,TextAlignment.Right);
             for(int x=16;x<250;x+=9)Bar(c,x,36,5,1,ink,.7);
             Label(c,$"已添加 {batch.Count} 项待办",16,44,162,14,Body);
-            var close=Label(c,"关闭",204,45,48,12,Body,TextAlignment.Right,accent);close.Cursor=Cursors.Hand;
-            close.MouseLeftButtonDown+=(_,e)=>{e.Handled=true;Dismiss();};
+            var close=Label(c,expanded?"收起":"关闭",204,45,48,12,Body,TextAlignment.Right,accent);close.Cursor=Cursors.Hand;
+            close.MouseLeftButtonDown+=(_,e)=>{e.Handled=true;if(expanded){expanded=false;returned=preview;Render();ScheduleDismiss();}else Dismiss();};
             if(!expanded){
                 Label(c,batch[0].Text,16,72,164,14,Body);
-                Label(c,batch.Count>1?"查看全部 ›":batch[0].Time,181,72,71,13,Body,TextAlignment.Right);
+                Label(c,returned?"点击关闭":batch.Count>1?"查看全部 ›":batch[0].Time,181,72,71,13,Body,TextAlignment.Right);
                 c.Cursor=Cursors.Hand;
                 c.MouseLeftButtonDown+=(_,_)=>{
+                    if(preview){
+                        var x=window.Left;var y=window.Top;
+                        expiry?.Stop();window.DragMove();
+                        if(Math.Abs(window.Left-x)+Math.Abs(window.Top-y)>4){
+                            double Distance(int pos){
+                                double dx=window.Left-area.Left-18-(area.Width-window.Width-36)*(pos%3)/2;
+                                double dy=window.Top-area.Top-18-(area.Height-window.Height-36)*(pos/3)/2;
+                                return dx*dx+dy*dy;
+                            }
+                            P.NoticePosition=Enumerable.Range(0,9).MinBy(Distance);
+                            Position();Changed();ScheduleDismiss();return;
+                        }
+                        if(returned){Dismiss();return;}
+                    }
                     if(batch.Count==1)Locate(batch[0]);
                     else {expanded=true;expiry?.Stop();Render();}
                 };
             }else{
+                if(preview)c.MouseLeftButtonDown+=(_,_)=>{expanded=false;returned=true;Render();ScheduleDismiss();};
                 var contents=new StackPanel();
                 At(c,new ScrollViewer{Content=contents,Height=c.Height-82,Width=246,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},14,70);
                 foreach(var row in batch){
                     var label=new TextBlock{Text=(row.Time!=""?row.Time+"  ":"")+row.Text,Foreground=ink,FontFamily=Body,FontSize=14,
                         TextWrapping=TextWrapping.Wrap,Padding=new Thickness(5,9,5,9),Cursor=Cursors.Hand};
-                    label.MouseLeftButtonDown+=(_,_)=>Locate(row);
+                    if(!preview)label.MouseLeftButtonDown+=(_,_)=>Locate(row);
                     contents.Children.Add(label);
                 }
             }

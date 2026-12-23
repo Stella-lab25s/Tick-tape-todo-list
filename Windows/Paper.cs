@@ -141,10 +141,11 @@ partial class Receipt : Window {
     }
     void Hint(){
         if(footer==null)return;
-        string next=duplicate!=null?"相似待办 · 点击查看":undoHint switch {true=>"已恢复  ·  重做 ↷",false=>"已删除  ·  撤销 ↶",_=>"THANK YOU"};
+        string next=duplicate!=null?"相似待办 · 点击查看":undoHint switch {true=>"已恢复  ·  重做 ↷",false=>"已删除  ·  撤销 ↶",_=>"One at a time."};
         if(next==footer.Text)return;
-        bool plain=next=="THANK YOU";
-        footer.Text=next;footer.FontFamily=plain?Heading:Body;footer.FontSize=plain?19:14;
+        bool plain=next=="One at a time.";
+        footer.Text=next;footer.FontFamily=plain?new FontFamily("Georgia"):Body;footer.FontSize=plain?17:14;
+        footer.FontStyle=plain?FontStyles.Italic:FontStyles.Normal;
         footer.Foreground=plain?ink:accent;footer.Cursor=plain?Cursors.Arrow:Cursors.Hand;
         var t=new TranslateTransform();footer.RenderTransform=t;Ease(t,TranslateTransform.YProperty,9,0,280);Appear(footer);
     }

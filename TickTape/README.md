@@ -1,6 +1,6 @@
-# Tick Tape 0.1
+# Tick Tape 0.9.0
 
-在项目根目录用 bash TickTape/build.sh 重新构建。需先退出旧版。保留 output/imagegen/TickTape-icon.png 作为图标来源。当前为本机临时签名，未经公证。
+在项目根目录用 bash TickTape/build.sh 重新构建。需先退出旧版。图标矢量原稿为 TickTape/Icon.svg，保留 output/imagegen/TickTape-icon.png 作为图标来源。当前为本机临时签名，未经公证。
 
 打开 Tick Tape.app。菜单栏清单图标单击唤出，右击打开设置。拖票头到屏幕左、右或顶部边缘后松开收起。顶部显示横向票根，包含星期、日期、完成进度和剩余数，悬停 350 毫秒展开，移开 800 毫秒收回。设置可改为点击展开。拖回桌面解除贴边。
 

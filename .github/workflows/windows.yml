@@ -1,4 +1,4 @@
-name: Windows
+name: Tick Tape desktop
 on:
   push:
     branches: [main]
@@ -51,9 +51,26 @@ jobs:
           name: TickTape-Windows-x64
           path: dist/
           if-no-files-found: error
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify macOS app
+        run: |
+          test "$(uname -m)" = arm64
+          bash TickTape/build.sh
+          codesign --verify --strict --deep "Tick Tape.app"
+          "Tick Tape.app/Contents/MacOS/TickTape" --test
+          ditto -c -k --keepParent "Tick Tape.app" TickTape-macOS-arm64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TickTape-macOS
+          path: TickTape-macOS-arm64.zip
+          if-no-files-found: error
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, mac]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -62,12 +79,15 @@ jobs:
         with:
           name: TickTape-Windows-x64
           path: dist
-      - name: Publish portable ZIP
+      - uses: actions/download-artifact@v4
+        with:
+          name: TickTape-macOS
+      - name: Publish desktop apps
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd dist
           zip -qr ../TickTape-Windows-x64.zip .
           cd ..
-          sha256sum TickTape-Windows-x64.zip > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" TickTape-Windows-x64.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --verify-tag --title "Tick Tape $GITHUB_REF_NAME" --notes "Windows x64 便携版。完整解压后运行 TickTape.exe。macOS 用户请按照仓库说明构建。"
+          sha256sum TickTape-Windows-x64.zip TickTape-macOS-arm64.zip > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" TickTape-Windows-x64.zip TickTape-macOS-arm64.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --verify-tag --title "Tick Tape $GITHUB_REF_NAME" --notes "Windows x64 便携版。完整解压后运行 TickTape.exe。Apple 芯片 Mac 解压后将 Tick Tape.app 拖到应用程序。Mac 版为本地签名，未公证。新版更新图标、尺寸预设、跨屏拖动和通知预览。"

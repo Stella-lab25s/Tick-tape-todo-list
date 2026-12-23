@@ -15,7 +15,9 @@ A little receipt for your day.
 
 ## macOS
 
-安装 Xcode Command Line Tools 后运行
+Apple 芯片 Mac 可从 [Releases](https://github.com/Stella-lab25s/Tick-tape-todo-list/releases) 下载 TickTape-macOS-arm64.zip，解压后将 Tick Tape.app 拖入「应用程序」。应用使用临时签名，未经过 Apple 公证。
+
+如需从源码构建，安装 Xcode Command Line Tools 后运行
 
 ```sh
 bash TickTape/build.sh

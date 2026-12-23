@@ -102,6 +102,7 @@ partial class Receipt {
         add.MouseLeftButtonDown+=(_,e)=>{e.Handled=true;Edit(Guid.Empty);};
         PrintFooter();
         foreach(int sign in new[]{-1,1}){
+            for(int j=0;j<3;j++)Bar(page,sign<0?10:284,height-34+j*4,6,1.4,ink,.45);
             var grip=At(page,new Thumb{Width=34,Height=34,Opacity=0,Cursor=sign<0?Cursors.SizeNESW:Cursors.SizeNWSE},sign<0?0:266,height-35);
             grip.DragStarted+=(_,_)=>moving=true;
             grip.DragDelta+=(_,e)=>{
@@ -121,10 +122,12 @@ partial class Receipt {
     }
     void Drag(object sender,MouseButtonEventArgs e){
         if(e.GetPosition(page).Y>=138||sliding)return;
+        var source=Work(this);
         moving=true;
         try{DragMove();}finally{moving=false;}
         var r=Work(this);
-        P.Edge=Top<=r.Top+15?2:Left<=r.Left+15?-1:Left+Width>=r.Right-15?1:0;
+        P.Edge=source!=r?0:Top<=r.Top+15?2:Left<=r.Left+15?-1:Left+Width>=r.Right-15?1:0;
+        if(source!=r)Rebuild();
         Remember();
         if(edge!=0&&editing==null)Collapse();
     }
@@ -200,13 +203,16 @@ partial class Receipt {
         foreach(int i in Enumerable.Range(0,4))Item(pairs[i],()=>{P.Font=i;Rebuild();},P.Font==i,fonts);
         Item("始终置顶",()=>Topmost=P.Pin=!P.Pin,P.Pin);
         Item("贴边后仅点击展开",()=>P.ClickOnly=!P.ClickOnly,P.ClickOnly);
+        var sizes=Sub("小票尺寸");
+        foreach(var (name,factor) in new[]{("紧凑",.83),("标准",1.0),("宽松",1.3)})
+            Item(name,()=>{P.Scale=factor;Rebuild();Remember();},Math.Abs(P.Scale-factor)<.005,sizes);
         Item("恢复默认尺寸",()=>{P.Scale=1;Rebuild();});
         Item("移回桌面中央",()=>{P.Edge=0;folded=false;Rebuild();var r=Work(this);Left=r.Left+(r.Width-Width)/2;Top=r.Top+(r.Height-Height)/2;});
         var tips=Sub("通知纸签");
         string[] positions=["左上","上","右上","左","中央","右","左下","下","右下","跟随小票"];
         foreach(int i in Enumerable.Range(0,10))Item(i==9?positions[i]:"屏幕"+positions[i],()=>P.NoticePosition=i,P.NoticePosition==i,tips);
         foreach(int sec in new[]{5,8,15,0})Item(sec==0?"手动关闭":$"{sec} 秒",()=>P.NoticeSeconds=sec,P.NoticeSeconds==sec,tips);
-        Item("预览通知纸签",()=>Notify([new(Guid.NewGuid(),"整理灵感板","09:30"),new(Guid.NewGuid(),"完成设计稿")]),null,tips);
+        Item("预览通知纸签",()=>Notify([new(Guid.NewGuid(),"整理灵感板","09:30"),new(Guid.NewGuid(),"完成设计稿")],true),null,tips);
         Item("允许本机 Skill 新增待办",()=>P.Pause=!P.Pause,!P.Pause);
         Item("打开本地数据与归档",()=>Process.Start(new ProcessStartInfo(db.Root){UseShellExecute=true}));
         Item("选择云同步文件夹…",()=>{

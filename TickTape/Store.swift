@@ -1,5 +1,5 @@
 import Foundation
-let prefs = UserDefaults.standard
+let prefs = CommandLine.arguments.contains("--preview") ? UserDefaults(suiteName:"studio.ticktape.preview")! : UserDefaults.standard
 let fm = FileManager.default
 func day(_ date: Date = Date()) -> String {
     let f = DateFormatter()

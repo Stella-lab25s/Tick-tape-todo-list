@@ -1,5 +1,9 @@
 import AppKit
 class Panel:NSWindow {
+    override func constrainFrameRect(_ frameRect:NSRect,to screen:NSScreen?) -> NSRect {
+        if let v = contentView?.subviews.first as? Receipt, v.moving || v.placementArea != nil {return frameRect}
+        return super.constrainFrameRect(frameRect,to:screen)
+    }
     override func sendEvent(_ event:NSEvent){
         if event.type == .scrollWheel,abs(event.scrollingDeltaY)>abs(event.scrollingDeltaX),
            let v = contentView?.subviews.first as? Receipt,v.editing != nil {
@@ -30,10 +34,28 @@ extension Receipt {
             entry.target = self;entry.representedObject = "type-"+key
             entry.state = bodyStyle == key ? .on:.off
         }
+        let sizes = NSMenu()
+        m.addItem(withTitle:"小票尺寸",action:nil,keyEquivalent:"").submenu = sizes
+        for (title,width,active) in [("紧凑",250,compact),("标准",300,!compact && !spacious),("宽松",390,spacious)] {
+            let entry = sizes.addItem(withTitle:title,action:#selector(action(_:)),keyEquivalent:"")
+            entry.target = self
+            entry.representedObject = "size-"+String(width)
+            entry.state = active ? .on:.off
+        }
         item("自动调节高度","autoHeight",customHeight == 0)
         item("恢复默认尺寸","resetSize")
         item("始终置顶","float",prefs.bool(forKey:"float"))
         item("贴边后仅点击展开","clickOnly",prefs.bool(forKey:"clickOnly"))
+        if NSScreen.screens.count > 1 {
+            let displays = NSMenu()
+            m.addItem(withTitle:"移到显示器",action:nil,keyEquivalent:"").submenu = displays
+            for (i,d) in NSScreen.screens.enumerated() {
+                let entry = displays.addItem(withTitle:"\(i+1) · "+d.localizedName,action:#selector(moveDisplay(_:)),keyEquivalent:"")
+                entry.target = self
+                entry.representedObject = d
+                entry.state = d == window?.screen ? .on : .off
+            }
+        }
         if side != 0 {item("移回桌面中央","center")}
         m.addItem(.separator())
         let options = NSMenu()
@@ -59,14 +81,25 @@ extension Receipt {
         m.popUp(positioning:nil,at:NSEvent.mouseLocation,in:nil)
         busy = false;checkExit()
     }
+    @objc func moveDisplay(_ sender:NSMenuItem){
+        guard let d = sender.representedObject as? NSScreen, NSScreen.screens.contains(d), let w = window else{return}
+        let area = d.visibleFrame
+        folded = false
+        let f = w.frame
+        settle(f.offsetBy(dx:area.midX-f.midX,dy:area.midY-f.midY),in:area,duration:0.46)
+        w.makeKeyAndOrderFront(nil)
+    }
     @objc func action(_ sender:NSMenuItem){
         guard let key = sender.representedObject as? String else{return}
-        if key.hasPrefix("type-"){prefs.set(String(key.dropFirst(5)),forKey:"bodyStyle");refresh();return}
+        if key.hasPrefix("size-"),let width = Double(key.dropFirst(5)){
+            changeSize(width);return
+        }
+        if key.hasPrefix("type-"){rollFont(String(key.dropFirst(5)));return}
         if key.hasPrefix("place-"){prefs.set(String(key.dropFirst(6)),forKey:"noticeAnchor");repositionNotice();return}
         if key.hasPrefix("seconds-"),let n = Int(key.dropFirst(8)){prefs.set(n,forKey:"noticeSeconds");resumeNotice();return}
         switch key {
         case "previewNotice":
-            notifyAdded([TaskRow(text:"通知纸签预览",time:"15:00"),TaskRow(text:"整理本周灵感素材"),TaskRow(text:"核对设计稿",time:"17:30")]);unread = false;return
+            notifyAdded([TaskRow(text:"通知纸签预览",time:"15:00"),TaskRow(text:"整理本周灵感素材"),TaskRow(text:"核对设计稿",time:"17:30")],preview:true);unread = false;return
         case "auto","light","dark":prefs.set(key,forKey:"theme")
         case "sans","float","clickOnly","pauseInbox":
             prefs.set(!prefs.bool(forKey:key),forKey:key)
@@ -78,7 +111,7 @@ extension Receipt {
         case "undo":undoTask();return
         case "redo":redoTask();return
         case "autoHeight":customHeight = 0;storeSize()
-        case "resetSize":paperWidth = 300;customHeight = 0;storeSize()
+        case "resetSize":changeSize(300);return
         case "center":side = 0;prefs.set(0,forKey:"side");unfold();window?.center();remember()
         case "quit":NSApp.terminate(nil)
         case "cloud":
@@ -185,6 +218,11 @@ class App:NSObject,NSApplicationDelegate,NSWindowDelegate {
             let anchor = R(x:1080,y:180,width:348,height:510)
             for (k,_) in screenPositions {
                 let fixed = v.noticeRect(near:anchor,within:testScreen,preference:k)
+                precondition(v.closestAnchor(fixed,within:testScreen) == k)
+                let delta = v.noticeOffset(fixed,near:anchor,preference:k)
+                if k.contains("s") {precondition(delta.y < 0 && delta.x == 0)}
+                else if k.contains("n") {precondition(delta.y > 0 && delta.x == 0)}
+                else {precondition(delta.y == 0 && (k == "w" ? delta.x < 0:delta.x > 0))}
                 precondition(testScreen.contains(fixed) && fixed == v.noticeRect(near:.zero,within:testScreen,preference:k))
             }
             v.holdNotice();precondition(v.noticeTimer == nil)
@@ -200,6 +238,9 @@ class App:NSObject,NSApplicationDelegate,NSWindowDelegate {
             try! shot.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:"/tmp/TickNotice.png"))
             RunLoop.main.run(until:Date().addingTimeInterval(0.38))
             let list = slip as! Notice
+            list.expandBatch()
+            list.collapseBatch()
+            precondition(!list.expanded && v.notice?.contentView === list && list.frames.isEmpty)
             list.expandBatch()
             precondition(list.frames.count == 2 && v.noticeTimer == nil && list.imported.first?.time == "08:30")
             precondition(list.row(at:.init(x:50,y:100)) == 0)
@@ -218,6 +259,19 @@ class App:NSObject,NSApplicationDelegate,NSWindowDelegate {
             large.scroll = large.overflow
             precondition(large.row(at:.init(x:50,y:large.listRect.maxY-8)) == 19)
             v.dismissNotice()
+            v.notifyAdded([TaskRow(text:"预览甲"),TaskRow(text:"预览乙")],preview:true)
+            RunLoop.main.run(until:Date().addingTimeInterval(0.38))
+            let preview = v.notice!.contentView as! Notice
+            for n in 1...3 {
+                let click = NSEvent.mouseEvent(with:.leftMouseUp,location:NSPoint(x:60,y:60),modifierFlags:[],timestamp:0,windowNumber:v.notice!.windowNumber,context:nil,eventNumber:n,clickCount:1,pressure:0)!
+                preview.mouseDown(with:click)
+                preview.mouseUp(with:click)
+                RunLoop.main.run(until:Date().addingTimeInterval(0.35))
+                if n == 1 {precondition(preview.expanded)}
+                if n == 2 {precondition(!preview.expanded && preview.returnedToSummary)}
+            }
+            precondition(v.notice == nil)
+            print("Preview 3 clicks and 8 anchors PASS")
             precondition(receive(Data(#"{"request":"bad","tasks":[{"title":"拒绝","time":"28:00"}]}"#.utf8),v)=="INVALID")
             v.undoTask();v.undoTask()
             precondition(db.record.active.count == 5)
@@ -504,9 +558,107 @@ class App:NSObject,NSApplicationDelegate,NSWindowDelegate {
             precondition(!fm.fileExists(atPath:root.appendingPathComponent("drafts.json").path))
             precondition(reload.record.active == unchanged)
             print("Draft reload and single return PASS")
+            for width in 240...520 {
+                v.paperWidth = CGFloat(width)
+                if v.statsOpacity > 0 {precondition(v.sheet.maxY-148-(v.addY+55) >= 24)}
+                if v.headerOpacity+v.columnOpacity > 0 {precondition(abs(v.dateOffset-105) >= 10)}
+                precondition(v.top-10-v.sheet.minY-v.dateOffset >= 20)
+            }
+            print("281 layout widths PASS")
+            v.changeSize(250)
+            RunLoop.main.run(until:Date().addingTimeInterval(0.45))
+            precondition(v.detail == 0 && v.changeTimer == nil)
+            v.changeSize(390)
+            RunLoop.main.run(until:Date().addingTimeInterval(0.45))
+            precondition(v.columns == 1 && v.changeTimer == nil)
+            v.rollFont(bodyStyle == "book" ? "modern":"book")
+            RunLoop.main.run(until:Date().addingTimeInterval(0.42))
+            precondition(v.oldRuns.isEmpty && v.dials.isEmpty && v.changeTimer == nil && v.rollProgress == 1)
+            v.paperWidth = 300
+            print("Size and font transitions PASS")
+            if NSScreen.screens.count > 1 {
+                v.folded = false
+                for display in NSScreen.screens + [NSScreen.screens[0]] {
+                    let area = display.visibleFrame
+                    let f = R(x:area.midX-174,y:area.minY-400,width:348,height:540)
+                    v.settle(f,in:area,duration:0.24)
+                    RunLoop.main.run(until:Date().addingTimeInterval(0.36))
+                    precondition(area.contains(win.frame) && !v.folded && v.side == 0 && win.screen == display)
+                    v.moving = true
+                    v.origin = win.frame.origin
+                    v.start = NSPoint(x:win.frame.midX,y:win.frame.maxY-40)
+                    for point in [NSPoint(x:area.minX+1,y:area.maxY-1),NSPoint(x:area.maxX-1,y:area.minY+1)] {
+                        v.dragReceipt(to:point)
+                        precondition(win.frame.intersects(area))
+                        v.placeReceipt(win.frame,in:area,snap:false)
+                        precondition(area.contains(win.frame))
+                    }
+                    v.moving = false
+                    print("Display placement PASS",win.frame)
+                }
+            }
+            for lower in NSScreen.screens {
+                for upper in NSScreen.screens where upper.frame.minY == lower.frame.maxY {
+                    let x = (max(lower.frame.minX,upper.frame.minX)+min(lower.frame.maxX,upper.frame.maxX))/2
+                    let seam = lower.frame.maxY
+                    guard lower.frame.contains(NSPoint(x:x,y:seam-1)),upper.frame.contains(NSPoint(x:x,y:seam+1)) else {continue}
+                    v.moving = true
+                    v.start = NSPoint(x:x,y:seam-80)
+                    v.origin = NSPoint(x:x-win.frame.width/2,y:v.start.y+40-win.frame.height)
+                    for dy in Array(stride(from:-80,through:100,by:5))+Array(stride(from:100,through:-80,by:-5)) {
+                        v.dragReceipt(to:NSPoint(x:x,y:seam+CGFloat(dy)))
+                        if dy <= 0 {precondition(win.frame.maxY <= lower.visibleFrame.maxY+1)}
+                        if dy >= 64 {precondition(abs(win.frame.maxY-seam-CGFloat(dy)-40)<=1)}
+                    }
+                    v.start.y = seam+100
+                    v.origin.y = v.start.y+40-win.frame.height
+                    var previousY = v.start.y+40
+                    for dy in Array(stride(from:100,through:-150,by:-5))+Array(stride(from:-150,through:100,by:5)) {
+                        v.dragReceipt(to:NSPoint(x:x,y:seam+CGFloat(dy)))
+                        precondition(abs(win.frame.maxY-previousY)<=8)
+                        previousY = win.frame.maxY
+                    }
+                    v.moving = false
+                    print("Vertical seam continuity PASS")
+                    let area = lower.visibleFrame
+                    func beginDrag(_ grip:CGFloat) {
+                        v.delay?.invalidate()
+                        v.placeReceipt(R(x:x-174,y:area.maxY-win.frame.height-85,width:348,height:win.frame.height),in:area,snap:false)
+                        v.start = NSPoint(x:win.frame.midX,y:win.frame.maxY-grip)
+                        v.origin = win.frame.origin
+                        v.moving = true
+                        v.crossedSeam = false
+                    }
+                    for (grip,gap,steps) in [(40.0,0.0,25),(85.0,12.0,3),(53.0,-18.0,9)] {
+                        beginDrag(grip)
+                        let end = NSPoint(x:x+21,y:area.maxY-grip-gap)
+                        for n in 1...steps {
+                            let u = CGFloat(n)/CGFloat(steps)
+                            v.dragReceipt(to:NSPoint(x:x+21*u,y:v.start.y+(end.y-v.start.y)*u))
+                        }
+                        v.finishReceiptDrag(at:end)
+                        verifySlide(true)
+                        precondition(v.folded && v.atTop && win.frame.maxY == area.maxY)
+                        v.unfold()
+                        verifySlide(false)
+                        precondition(!v.folded && win.screen == lower)
+                        print("Top fold and reopen PASS",grip,gap)
+                    }
+                    for y in [area.maxY-40-16,seam+6,seam+100,area.maxY-40] {
+                        beginDrag(40)
+                        if y == area.maxY-40 {v.dragReceipt(to:NSPoint(x:x,y:seam+80))}
+                        v.finishReceiptDrag(at:NSPoint(x:x,y:y))
+                        RunLoop.main.run(until:Date().addingTimeInterval(0.4))
+                        precondition(!v.folded && !v.transitioning && v.side == 0)
+                        precondition(win.screen == (y == seam+100 ? upper:lower))
+                    }
+                    print("Near edge, overshoot, crossing, reversal PASS")
+                }
+            }
             print("Preview tests PASS")
             exit(0)
         }
+        NotificationCenter.default.addObserver(self,selector:#selector(displaysChanged),name:NSApplication.didChangeScreenParametersNotification,object:nil)
         listen(v)
         status = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
         status.button?.image = NSImage(systemSymbolName:"checklist",accessibilityDescription:"Tick Tape")
@@ -516,6 +668,12 @@ class App:NSObject,NSApplicationDelegate,NSWindowDelegate {
         Timer.scheduledTimer(withTimeInterval:60,repeats:true){[weak self] _ in self?.maintain()}.tolerance = 5
         NotificationCenter.default.addObserver(self,selector:#selector(maintain),name:.NSCalendarDayChanged,object:nil)
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(maintain),name:NSWorkspace.didWakeNotification,object:nil)
+    }
+    @objc func displaysChanged(){
+        guard !v.moving,!v.scaling,!v.transitioning else{return}
+        v.cancelChange()
+        v.resize()
+        v.followEditor()
     }
     @objc func maintain(){
         guard v.motion == nil,!v.busy,!v.moving,!v.transitioning,!v.scaling,v.editing == nil,v.drag == nil else{return}

@@ -88,7 +88,7 @@ extension Receipt {
             editorDocked = outside
         }
         let inline = min(viewport.maxY-16,max(top+16,row.midY))
-        let target = editorDocked ? sheet.maxY-231:inline
+        let target = editorDocked ? addY:inline
         var y = target
         if editorSliding,let dt {
             // Exact critically damped spring. Retain velocity when the target reverses.

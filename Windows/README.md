@@ -1,4 +1,4 @@
-# Tick Tape 0.8.12 · Windows x64
+# Tick Tape 0.9.0 · Windows x64
 
 在 Windows 10/11 x64 上将 ZIP 完整解压到可写目录，双击 TickTape.exe。保留同目录下的 DLL 和 Assets。便携版自带 .NET 桌面运行时，未购买代码签名证书。退出请右击托盘图标或按 Ctrl+Q。
 

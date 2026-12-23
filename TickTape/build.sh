@@ -7,7 +7,7 @@ mkdir -p "$app/Contents/MacOS" "$res"
 swiftc -O -module-cache-path /tmp/tickModules *.swift -o "$app/Contents/MacOS/TickTape"
 cp Paper.png "$res/"
 cp Fonts/* "$res/"
-if [ ! -e "$res/Tick.icns" ]; then
+if [ ! -e "$res/Tick.icns" ] || [ ../output/imagegen/TickTape-icon.png -nt "$res/Tick.icns" ]; then
 dir=$(mktemp -d)/Tick.iconset
 mkdir "$dir"
 for i in 16 32 128 256 512; do
@@ -27,8 +27,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>Tick Tape</string>
 <key>CFBundleIconFile</key><string>Tick</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.8.12</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>0.9.0</string>
+<key>CFBundleVersion</key><string>900</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

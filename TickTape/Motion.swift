@@ -43,13 +43,13 @@ extension Receipt {
         CATransaction.commit()
     }
     func corner(_ left:Bool)->R {
-        R(x:left ? sheet.minX-3:sheet.maxX-40,y:sheet.maxY-41,width:43,height:44)
+        R(x:left ? sheet.minX-3:sheet.maxX-40,y:sheet.maxY-63,width:43,height:66)
     }
     override func resetCursorRects() {
         super.resetCursorRects()
         if !folded {
             for left in [true,false] where side == 0 || atTop || left == (side>0) {
-                addCursorRect(corner(left),cursor:.crosshair)
+                if editing == nil {addCursorRect(corner(left),cursor:.resizeLeftRight)}
             }
         }
     }
@@ -73,7 +73,7 @@ extension Receipt {
 
 extension Receipt {
     // Keep all drawing, controls and hit testing in the same 300-point design space.
-    var zoom:CGFloat {folded ? 1: min(paperWidth/300,screen.height/530)}
+    var zoom:CGFloat {folded ? 1: min(paperWidth/300,screen.height/530,screen.width/348)}
     func mark(_ i:Int) {
         var rows = shown
         rows[i].done.toggle()

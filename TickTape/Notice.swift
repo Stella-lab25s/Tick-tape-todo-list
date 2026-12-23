@@ -6,6 +6,8 @@ final class Notice:NSView {
     var imported = [TaskRow]()
     var count:Int {imported.count}
     var expanded = false
+    var preview = false, returnedToSummary = false, dragging = false
+    var press = NSPoint.zero, panelOrigin = NSPoint.zero
     var frames = [R]()
     var scroll:CGFloat = 0
     var hover:Int?
@@ -13,6 +15,7 @@ final class Notice:NSView {
     var overflow:CGFloat {max(0,(frames.last?.maxY ?? 0)-listRect.height)}
     func expandBatch(){
         guard count>1,!expanded,let v = owner,let panel = window else{return}
+        frames.removeAll();scroll = 0;hover = nil
         expanded = true;v.holdNotice();v.unread = false;v.needsDisplay = true
         var top:CGFloat = 0
         for row in imported {
@@ -28,8 +31,16 @@ final class Notice:NSView {
         if f.midY > s.midY {f.origin.y = f.maxY-height}
         f.origin.y = min(max(s.minY,f.minY),s.maxY-height)
         f.size.height = height
-        panel.setFrame(f,display:true);panel.invalidateShadow()
+        panel.setFrame(f,display:true);panel.invalidateShadow();panel.invalidateCursorRects(for:self)
         needsDisplay = true
+    }
+    func collapseBatch(){
+        guard expanded,let v = owner,let panel = window,let w = v.window else{return}
+        returnedToSummary = preview;expanded = false;hover = nil;scroll = 0;frames.removeAll()
+        let f = v.noticeRect(near:w.frame,within:v.screen,preference:placement)
+        panel.setFrame(f,display:true,animate:!NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        panel.invalidateShadow();panel.invalidateCursorRects(for:self);needsDisplay = true
+        if f.contains(NSEvent.mouseLocation) {v.holdNotice()} else {v.resumeNotice()}
     }
     func row(at p:NSPoint)->Int? {
         guard listRect.contains(p) else{return nil}
@@ -47,7 +58,7 @@ final class Notice:NSView {
     }
     func drawList(_ v:Receipt){
         if !v.queued.isEmpty {v.label("待看 \(v.queued.count) 批",143,60,chinese(12),v.red)}
-        v.label("关闭",219,60,chinese(13),v.red)
+        v.label("收起",219,60,chinese(13),v.red)
         NSGraphicsContext.saveGraphicsState()
         listRect.clip()
         for (i,t) in imported.enumerated(){
@@ -77,19 +88,63 @@ final class Notice:NSView {
         addTrackingArea(NSTrackingArea(rect:.zero,options:[.activeAlways,.inVisibleRect,.mouseMoved,.mouseEnteredAndExited],owner:self))
     }
     override func mouseEntered(with event:NSEvent){owner?.holdNotice()}
-    override func mouseExited(with event:NSEvent){hover = nil;needsDisplay = true;if !expanded {owner?.resumeNotice()}}
+    override func mouseExited(with event:NSEvent){guard !dragging,window?.ignoresMouseEvents != true else{return};hover = nil;needsDisplay = true;if !expanded {owner?.resumeNotice()}}
     override var isFlipped:Bool {true}
     override func acceptsFirstMouse(for event:NSEvent?)->Bool {true}
+    override func resetCursorRects(){
+        super.resetCursorRects()
+        if preview && !expanded {addCursorRect(bounds,cursor:.openHand)}
+    }
     override func mouseDown(with event:NSEvent){
-        guard let v = owner else{return}
+        guard let panel = window else{return}
+        press = NSEvent.mouseLocation;panelOrigin = panel.frame.origin
+        dragging = false
+        owner?.holdNotice()
+    }
+    override func mouseDragged(with event:NSEvent){
+        guard preview,!expanded,let panel = window,let v = owner else{return}
+        let q = NSEvent.mouseLocation
+        let dx = q.x-press.x,dy = q.y-press.y
+        guard dragging || hypot(dx,dy)>4 else{return}
+        if !dragging {dragging = true;NSCursor.closedHand.set()}
+        let s = v.screen
+        let point = NSPoint(x:min(s.maxX-panel.frame.width,max(s.minX,panelOrigin.x+dx)),
+                            y:min(s.maxY-panel.frame.height,max(s.minY,panelOrigin.y+dy)))
+        panel.setFrameOrigin(point)
+    }
+    override func mouseUp(with event:NSEvent){
+        guard let v = owner,let panel = window else{return}
+        if dragging {
+            dragging = false;NSCursor.arrow.set()
+            let key = v.closestAnchor(panel.frame,within:v.screen)
+            prefs.set(key,forKey:"noticeAnchor")
+            let target = v.noticeRect(near:.zero,within:v.screen,preference:key)
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {panel.setFrame(target,display:true)}
+            else {NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.18
+                context.timingFunction = CAMediaTimingFunction(name:.easeOut)
+                panel.animator().setFrame(target,display:true)
+            }}
+            if !target.contains(NSEvent.mouseLocation) {v.resumeNotice()}
+            return
+        }
+        guard bounds.contains(convert(event.locationInWindow,from:nil)) else {
+            if !expanded {v.resumeNotice()}
+            return
+        }
+        if preview && expanded {collapseBatch();return}
+        if preview && returnedToSummary {v.fadeNotice();return}
         if count>1 {
-            if !expanded {expandBatch();return}
             let p = convert(event.locationInWindow,from:nil)
-            if p.y<79 {v.dismissNotice();v.checkExit();return}
+            if !expanded {
+                if p.x >= 229 && p.y >= 43 && p.y<78 {v.fadeNotice();return}
+                expandBatch();return
+            }
+            if p.y<79 {collapseBatch();return}
             guard let i = row(at:p) else{return}
             task = imported[i]
         }
-        v.unread = false;v.dismissNotice();v.stopScroll()
+        v.unread = false;v.fadeNotice();v.stopScroll()
         v.unfold();v.window?.orderFrontRegardless()
         if let i = v.shown.firstIndex(where:{$0.id == task.id}) {
             v.offset = max(0,min(v.offset+v.rect(i).midY-v.viewport.midY,v.total-v.viewport.height));v.updateTips()
@@ -112,7 +167,7 @@ final class Notice:NSView {
         for x in stride(from:19,through:246,by:9){v.ink.withAlphaComponent(0.65).setFill();R(x:x,y:41,width:5,height:1).fill()}
         v.label("已添加 \(count) 项待办",19,60,chinese(14),v.ink.withAlphaComponent(0.8))
         if expanded {drawList(v);return}
-        if count>1 {v.label("查看全部 ›",182,60,chinese(13),v.red)}
+        if count>1 {v.label(returnedToSummary ? "点击关闭":"查看全部",165,60,chinese(13),v.red);v.label("×",240,60,mono(17),v.ink)}
         let p = NSMutableParagraphStyle();p.lineBreakMode = .byTruncatingTail
         let text = NSMutableAttributedString(attributedString:v.title(task.text,v.ink))
         text.addAttribute(.paragraphStyle,value:p,range:NSRange(location:0,length:text.length))
@@ -148,15 +203,40 @@ extension Receipt {
         noticeTimer = Timer.scheduledTimer(withTimeInterval:noticeSeconds,repeats:false){[weak self,weak panel] _ in
             guard let v = self,let panel,v.notice === panel,generation == v.noticeGeneration else{return}
             if panel.frame.contains(NSEvent.mouseLocation) {v.holdNotice();return}
-            NSAnimationContext.runAnimationGroup({ a in
-                a.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0:0.22
-                panel.animator().alphaValue = 0
-            },completionHandler:{[weak v,weak panel] in
-                guard let panel,let v,v.notice === panel else{return}
-                if v.noticeGeneration == generation {v.dismissNotice()} else {panel.alphaValue = 1}
-            })
+            v.fadeNotice()
         }
         checkExit()
+    }
+    func noticeOffset(_ f:R,near w:R,preference key:String)->NSPoint {
+        switch key {
+        case "sw","s","se":return NSPoint(x:0,y:-20)
+        case "nw","n","ne":return NSPoint(x:0,y:20)
+        case "w":return NSPoint(x:-24,y:0)
+        case "e":return NSPoint(x:24,y:0)
+        default:
+            if f.minY >= w.maxY {return NSPoint(x:0,y:20)}
+            if f.maxY <= w.minY {return NSPoint(x:0,y:-20)}
+            return NSPoint(x:f.midX<w.midX ? -24:24,y:0)
+        }
+    }
+    func fadeNotice(){
+        guard let panel = notice,let w = window else{return}
+        noticeTimer?.invalidate();noticeTimer = nil
+        noticeGeneration += 1
+        panel.ignoresMouseEvents = true
+        let token = noticeGeneration
+        let f = panel.frame
+        let d = noticeOffset(f,near:w.frame,preference:placement)
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {dismissNotice();return}
+        NSAnimationContext.runAnimationGroup({ a in
+            a.duration = 0.22;a.timingFunction = CAMediaTimingFunction(name:.easeIn)
+            panel.animator().alphaValue = 0
+            panel.animator().setFrame(f.offsetBy(dx:d.x,dy:d.y),display:true)
+        },completionHandler:{[weak self,weak panel] in
+            guard let v = self,let panel,v.notice === panel else{return}
+            if token == v.noticeGeneration {v.dismissNotice()}
+            else {panel.ignoresMouseEvents = false;panel.alphaValue = 1;v.repositionNotice()}
+        })
     }
     func noticeRect(near f:R,within s:R,preference:String)->R {
         if screenPositions.contains(where:{$0.0 == preference}) {
@@ -178,9 +258,18 @@ extension Receipt {
         }
         return R(x:s.maxX-278,y:s.maxY-120,width:270,height:112)
     }
+    func closestAnchor(_ frame:R,within area:R)->String{
+        func distance(_ key:String)->CGFloat{
+            let f = noticeRect(near:.zero,within:area,preference:key)
+            return hypot(f.midX-frame.midX,f.midY-frame.midY)
+        }
+        return screenPositions.min{distance($0.0)<distance($1.0)}?.0 ?? "se"
+    }
     func repositionNotice(){
         guard let panel = notice,let w = window,(panel.contentView as? Notice)?.expanded != true else{return}
-        panel.setFrame(noticeRect(near:w.frame,within:screen,preference:placement),display:true)
+        guard !panel.ignoresMouseEvents,(panel.contentView as? Notice)?.dragging != true else{return}
+        let target = noticeRect(near:w.frame,within:screen,preference:placement)
+        if target != panel.frame {panel.setFrame(target,display:true)}
     }
     func dismissNotice(){
         noticeTimer?.invalidate();noticeTimer = nil
@@ -188,29 +277,32 @@ extension Receipt {
         highlights.removeAll();needsDisplay = true
         if !queued.isEmpty {notifyAdded(queued.removeFirst())}
     }
-    func notifyAdded(_ rows:[TaskRow]){
+    func notifyAdded(_ rows:[TaskRow],preview:Bool = false){
         guard let w = window,let first = rows.first else{return}
+        if preview && notice != nil {return}
         if notice != nil && ((notice?.contentView as? Notice)?.expanded == true || !queued.isEmpty) {
             queued.append(rows);notice?.contentView?.needsDisplay = true;return
         }
         dismissNotice()
         unread = folded;highlights = Set(rows.map{$0.id});needsDisplay = true
         let frame = noticeRect(near:w.frame,within:screen,preference:placement)
-        let horizontal = frame.minX >= w.frame.maxX || frame.maxX <= w.frame.minX
-        let dx:CGFloat = horizontal ? (frame.midX>w.frame.midX ? -24:24):0
-        let dy:CGFloat = horizontal ? 0:(frame.midY>w.frame.midY ? -18:18)
+        let d = noticeOffset(frame,near:w.frame,preference:placement)
         let panel = NSPanel(contentRect:frame,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
         panel.isOpaque = false;panel.backgroundColor = .clear;panel.hasShadow = true
         panel.hidesOnDeactivate = false;panel.level = .floating;panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.moveToActiveSpace,.fullScreenAuxiliary]
         let view = Notice(frame:R(origin:.zero,size:frame.size))
         let fmt = DateFormatter();fmt.dateFormat = "HH:mm"
+        view.preview = preview
         view.owner = self;view.clock = fmt.string(from:Date());view.task = first;view.imported = rows;panel.acceptsMouseMovedEvents = true
         view.wantsLayer = true;panel.contentView = view;notice = panel
-        panel.orderFrontRegardless()
-        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        let animate = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if animate {
             panel.alphaValue = 0
-            panel.setFrameOrigin(NSPoint(x:frame.minX+dx,y:frame.minY+dy))
+            panel.setFrameOrigin(NSPoint(x:frame.minX+d.x,y:frame.minY+d.y))
+        }
+        panel.orderFrontRegardless()
+        if animate {
             NSAnimationContext.runAnimationGroup { a in
                 a.duration = 0.32;a.timingFunction = CAMediaTimingFunction(name:.easeOut)
                 panel.animator().alphaValue = 1;panel.animator().setFrame(frame,display:true)
