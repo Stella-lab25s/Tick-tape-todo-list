@@ -1,0 +1,17 @@
+.DS_Store
+*.app/
+**/bin/
+**/obj/
+.vs/
+.idea/
+artifacts/
+output/*
+!output/imagegen/
+output/imagegen/*
+!output/imagegen/TickTape-icon.png
+*.user
+*.tmp
+*.log
+today.json
+drafts.json
+TickTape-Sync/
