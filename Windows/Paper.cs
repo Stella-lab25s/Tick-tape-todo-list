@@ -81,7 +81,7 @@ partial class Receipt : Window {
         text.Text=value;var scale=new ScaleTransform(1,1);text.RenderTransformOrigin=new(.5,.5);text.RenderTransform=scale;
         Ease(scale,ScaleTransform.ScaleYProperty,.08,1,320);Appear(text);
     }
-    void DrawTab(){
+    Canvas MakeTab(){
         double w=P.Edge==2?240:34,h=P.Edge==2?58:80;
         var c=Paper(w,h);
         var now=DateTime.Now;int left=db.Rows.Count(x=>!x.Done);
@@ -98,6 +98,10 @@ partial class Receipt : Window {
             Label(c,unread?"✦":"✓",0,9,w,19,Body,TextAlignment.Center,accent);
             Label(c,$"{left:00}",0,39,w,15,null,TextAlignment.Center);
         }
+        return c;
+    }
+    void DrawTab(){
+        var c=MakeTab();
         Mount(c,1,0);
         c.MouseLeftButtonDown+=(_,_)=>Expand();
     }

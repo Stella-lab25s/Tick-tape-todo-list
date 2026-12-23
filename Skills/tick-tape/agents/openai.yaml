@@ -1,4 +1,4 @@
 interface:
   display_name: "Tick Tape 今日小票"
   short_description: "Add one or more tasks to today’s local Tick Tape receipt"
-  default_prompt: "Use $tick-tape to add today’s requested tasks to my Mac receipt."
+  default_prompt: "Use $tick-tape to add today’s requested tasks to my desktop receipt."

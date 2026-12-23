@@ -38,7 +38,8 @@ static class Program {
             using var pipe=new NamedPipeClientStream(".",Channel,PipeDirection.InOut,PipeOptions.Asynchronous);
             pipe.Connect(2000);
             using var io=new CancellationTokenSource(5000);
-            var json=Console.In.ReadToEnd();
+            using var input=new StreamReader(Console.OpenStandardInput(),Encoding.UTF8);
+            var json=input.ReadToEnd();
             if(Encoding.UTF8.GetByteCount(json)>32768)return 1;
             pipe.WriteAsync(Encoding.UTF8.GetBytes(json+"\0"),io.Token).AsTask().GetAwaiter().GetResult();
             using var reader=new StreamReader(pipe);

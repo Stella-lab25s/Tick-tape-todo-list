@@ -139,13 +139,31 @@ partial class Receipt {
         bool top=edge==2;
         double travel=top?Height-52:edge*(Width-52);
         var host=(Canvas)Content;
-        var t=new TranslateTransform();host.RenderTransform=t;
+        // Translate the paper independently so the short ticket can overlap it.
+        var surface=(Canvas)host.Children[0];
+        var t=new TranslateTransform();
+        var transforms=new TransformGroup();
+        transforms.Children.Add(new ScaleTransform(scale,scale));transforms.Children.Add(t);
+        surface.RenderTransform=transforms;
         int ms=(int)((closing?320:450)*Math.Abs(travel)/(Width-52));
+        Canvas? tab=null;
+        if(top&&SystemParameters.ClientAreaAnimation){
+            tab=At(host,MakeTab(),(Width-240)/2,0);
+            int span=Math.Min(220,ms/3);
+            var a=new DoubleAnimation(closing?0:1,closing?1:0,TimeSpan.FromMilliseconds(span)){
+                BeginTime=TimeSpan.FromMilliseconds(closing?ms-span:0),
+                EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}};
+            tab.Opacity=closing?0:1;tab.BeginAnimation(OpacityProperty,a);
+            var fade=a.Clone();fade.From=a.To;fade.To=a.From;
+            surface.BeginAnimation(OpacityProperty,fade);
+        }
         Ease(t,top?TranslateTransform.YProperty:TranslateTransform.XProperty,closing?0:top?-travel:travel,
             closing?(top?-travel:travel):0,ms,()=>{
             sliding=false;
+            if(tab!=null)host.Children.Remove(tab);
+            surface.BeginAnimation(OpacityProperty,null);
             if(closing&&editing==null){
-                folded=true;Build();Appear((Canvas)Content,150);Remember();
+                folded=true;Build();if(!top)Appear((Canvas)Content,150);Remember();
             }else AutoHide();
         });
     }

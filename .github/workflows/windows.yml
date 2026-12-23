@@ -27,6 +27,25 @@ jobs:
           $p = Start-Process ./dist/TickTape.exe -ArgumentList '--smoke' -PassThru -Wait -RedirectStandardError smoke.log
           Get-Content smoke.log
           if ($p.ExitCode -ne 0) { throw "Smoke test returned $($p.ExitCode)" }
+      - name: Exercise the Windows Skill in a separate process
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          $env:TICK_TAPE_EXE = (Resolve-Path ./dist/TickTape.exe).Path
+          $app = Start-Process $env:TICK_TAPE_EXE -PassThru
+          try {
+            Start-Sleep -Seconds 4
+            $body = '{"request":"skill-ci","tasks":[{"title":"整理笔记"},{"title":"Review","time":"19:30"}]}'
+            $reply = $body | & ./dist/Skills/tick-tape/scripts/add.ps1
+            Write-Host "First receipt $reply"
+            if ($reply -ne 'ADDED 2') { throw 'Batch import failed' }
+            $retry = $body | & ./dist/Skills/tick-tape/scripts/add.ps1
+            if ($retry -ne 'DUPLICATE') { throw 'Deduplication failed' }
+            $data = Get-Content "$env:LOCALAPPDATA/TickTape/today.json" -Raw | ConvertFrom-Json
+            if ($data.items[0].text -ne '整理笔记') { throw 'UTF-8 roundtrip failed' }
+          } finally {
+            if (!$app.HasExited) { Stop-Process -Id $app.Id }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: TickTape-Windows-x64

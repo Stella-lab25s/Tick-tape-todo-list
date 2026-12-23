@@ -156,7 +156,7 @@ partial class Receipt {
     void Follow(bool initial=false){
         if(editor==null||editing==null)return;
         var slot=slots.GetValueOrDefault(editing.Value);
-        double center=slot==null?0:slot.TranslatePoint(new Point(0,slot.Height/2),scroll).Y;
+        double center=slot==null?0:slot.TranslatePoint(new Point(0,slot.Height/2),list).Y-scroll.VerticalOffset;
         bool next=slot==null||center+slot.Height/2<=0||center-slot.Height/2>=scroll.Height;
         double y=next?page.Height-245:145+Math.Clamp(center-18,0,scroll.Height-36);
         if(!initial&&docked!=next){

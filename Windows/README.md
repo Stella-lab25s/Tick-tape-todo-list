@@ -10,6 +10,8 @@
 
 ## 本机批量导入
 
+要为本机支持 Skill 的客户端安装脚本，可把压缩包中的 Skills\tick-tape 目录复制到用户主目录的 .codex\skills 下。脚本默认查找 %LOCALAPPDATA%\Programs\TickTape\TickTape.exe，也可把用户环境变量 TICK_TAPE_EXE 设为实际的 EXE 完整路径。首次运行前可自行检查脚本内容。
+
 先启动小票。在应用所在目录用 PowerShell 运行以下示例，会新增两项。相同 request 在当天只处理一次。
 
 ```powershell
