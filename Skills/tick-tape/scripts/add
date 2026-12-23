@@ -1,0 +1,9 @@
+#!/bin/bash
+set -eu
+app="${TICK_TAPE_APP:-/Applications/Tick Tape.app}"
+if [[ ! -x "$app/Contents/MacOS/TickTape" ]]; then echo OFFLINE; exit 2; fi
+if ! /usr/bin/pgrep -x TickTape >/dev/null; then
+    /usr/bin/open -g "$app"
+    sleep 1
+fi
+exec "$app/Contents/MacOS/TickTape" --add-json
